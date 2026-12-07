@@ -380,7 +380,7 @@ const au=(()=>{let mode='audio',yp=null,ready=false,cur='',want=false,ytPaused=t
      else if(s==2){ytPaused=true;clearInterval(tick);emit('pause')}
      else if(s==0){ytPaused=true;clearInterval(tick);emit('pause');emit('ended')}
      else if(s==3)emit('waiting')},
-    onError:()=>{if(mode=='yt'){ytPaused=true;emit('pause');emit('error')}}}})};
+    onError:e=>{window.__ytErr=e.data;if(mode=='yt'&&e.data!=5){ytPaused=true;emit('pause');emit('error')}}}})};
   const sc=document.createElement('script');sc.src='https://www.youtube.com/iframe_api';sc.onerror=()=>{failed=true;if(mode=='yt')emit('error')};document.head.appendChild(sc)}
  function stopYT(){if(mode!='yt')return;clearInterval(tick);ytPaused=true;want=false;if(ready)try{yp.stopVideo()}catch{};deck()?.classList.remove('vid')}
  api();
@@ -495,7 +495,7 @@ au.addEventListener('play',()=>{$('player').classList.add('playing');$('pIcon').
 au.addEventListener('pause',()=>{$('player').classList.remove('playing');$('pIcon').innerHTML=PLAY;$('play').setAttribute('aria-label','Play');render();status()});
 au.addEventListener('ended',()=>repeat?(au.currentTime=0,au.play()):step(1));
 au.addEventListener('waiting',()=>{$('npS').textContent='Listening…'});
-au.addEventListener('playing',status);
+au.addEventListener('playing',()=>{const s=songs[cur];if(s)s.failed=false;status()});
 au.addEventListener('error',()=>{const s=songs[cur];if(!au.src||!s)return;if(au.isYT){s.failed=true;$('player').classList.remove('playing');$('npS').textContent="This song can't play here. YouTube may not allow it outside YouTube.";return}
  if(s.try<s.srcs.length-1){s.try++;s.src=s.srcs[s.try];$('npS').textContent='Trying another source…';au.src=s.src;au.play().catch(()=>{});return}
  s.failed=true;$('npS').textContent="This song couldn't be loaded."});
