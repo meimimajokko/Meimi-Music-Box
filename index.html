@@ -90,6 +90,9 @@ header p b{font:700 14px/1 Cinzel,serif;color:var(--gold);font-style:normal;lett
 .arm u{position:absolute;bottom:0;left:14%;width:34px;height:34px;background:var(--rose);clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%);filter:drop-shadow(0 0 6px #9c9eff)}
 .playing .arm u{animation:glow 1.6s ease-in-out infinite}
 @keyframes glow{50%{transform:scale(1.15) rotate(20deg)}}
+.vidbox{position:absolute;left:5%;right:5%;top:50%;aspect-ratio:16/9;transform:translateY(-50%);border:2px solid var(--gold);border-radius:4px;overflow:hidden;background:#07061c;box-shadow:0 10px 30px #000a,0 0 0 4px #1b1a52;opacity:0;pointer-events:none;transition:opacity .3s}
+.vidbox iframe,#ytv{width:100%;height:100%;display:block;border:0}
+.deck.vid .vidbox{opacity:1;pointer-events:auto}.deck.vid .rec,.deck.vid .arm{opacity:0;transition:opacity .3s}
 @keyframes spin{to{transform:rotate(360deg)}}
 .np h2{font:400 34px/1.15 "Pirata One",serif;margin:0;text-align:center;white-space:nowrap;overflow:hidden;color:var(--ink)}
 .np p{margin:4px 0 0;text-align:center;color:var(--soft);font-style:italic;white-space:nowrap;overflow:hidden}
@@ -129,6 +132,7 @@ input[type=range]{flex:1;accent-color:var(--acc);height:28px;width:100%}
    <circle class="f" r="1.6" cx="0" cy="-88"/><circle class="f" r="1.6" cx="51.7" cy="71.2"/><circle class="f" r="1.6" cx="-83.7" cy="-27.2"/><circle class="f" r="1.6" cx="83.7" cy="-27.2"/><circle class="f" r="1.6" cx="-51.7" cy="71.2"/>
   </svg>
   <div class="rec"><div class="label" id="label"></div></div>
+  <div class="vidbox" id="vidbox"><div id="ytv"></div></div>
   <div class="arm" aria-hidden="true"><i></i><b></b><u></u></div>
  </div></div>
  <div class="pbody">
@@ -362,7 +366,38 @@ const SONGS = [
  {num:"38",title:"We Rise",artist:"Obake PAM ft. VTubers",type:"group",yt:"SAdl0kt2gGU"}
 ];
 
-const $=id=>document.getElementById(id), au=$('au');
+const $=id=>document.getElementById(id), A=$('au');
+// One player for both kinds of source: audio files play in <audio>, YouTube songs in YouTube's embedded player
+const au=(()=>{let mode='audio',yp=null,ready=false,cur='',want=false,ytPaused=true,vol=.8,tick=0,loading=false,failed=false;const L={};
+ const emit=t=>(L[t]||[]).forEach(f=>{try{f(new Event(t))}catch(e){console.error(e)}});
+ ['play','pause','ended','timeupdate','loadedmetadata','playing','waiting','error'].forEach(t=>A.addEventListener(t,()=>{if(mode=='audio')emit(t)}));
+ const deck=()=>document.querySelector('.deck');
+ function api(){if(loading||failed)return;loading=true;
+  window.onYouTubeIframeAPIReady=()=>{yp=new YT.Player('ytv',{width:'100%',height:'100%',playerVars:{playsinline:1,rel:0,modestbranding:1},
+   events:{onReady:()=>{ready=true;yp.setVolume(vol*100);if(cur){want?yp.loadVideoById(cur):yp.cueVideoById(cur)}},
+    onStateChange:e=>{if(mode!='yt')return;const s=e.data;
+     if(s==1){ytPaused=false;emit('loadedmetadata');emit('play');emit('playing');clearInterval(tick);tick=setInterval(()=>emit('timeupdate'),250)}
+     else if(s==2){ytPaused=true;clearInterval(tick);emit('pause')}
+     else if(s==0){ytPaused=true;clearInterval(tick);emit('pause');emit('ended')}
+     else if(s==3)emit('waiting')},
+    onError:()=>{if(mode=='yt'){ytPaused=true;emit('pause');emit('error')}}}})};
+  const sc=document.createElement('script');sc.src='https://www.youtube.com/iframe_api';sc.onerror=()=>{failed=true;if(mode=='yt')emit('error')};document.head.appendChild(sc)}
+ function stopYT(){if(mode!='yt')return;clearInterval(tick);ytPaused=true;want=false;if(ready)try{yp.stopVideo()}catch{};deck()?.classList.remove('vid')}
+ api();
+ return {addEventListener(t,f){(L[t]||=[]).push(f)},playbackRate:1,
+  get isYT(){return mode=='yt'},
+  get paused(){return mode=='audio'?A.paused:ytPaused},
+  get currentTime(){return mode=='audio'?A.currentTime:(ready?yp.getCurrentTime()||0:0)},
+  set currentTime(v){if(mode=='audio')A.currentTime=v;else if(ready){yp.seekTo(Math.max(0,v),true);emit('timeupdate')}},
+  get duration(){return mode=='audio'?A.duration:(ready?yp.getDuration()||NaN:NaN)},
+  get volume(){return vol},set volume(v){vol=v;A.volume=v;if(ready)yp.setVolume(v*100)},
+  get src(){return mode=='audio'?A.getAttribute('src'):cur},
+  set src(v){stopYT();mode='audio';A.src=v},
+  removeAttribute(){stopYT();mode='audio';A.removeAttribute('src')},
+  loadYT(id){A.pause();A.removeAttribute('src');stopYT();mode='yt';cur=id;want=false;deck()?.classList.add('vid');
+   if(failed){emit('error');return}if(ready)yp.cueVideoById(id);else api()},
+  play(){if(mode=='audio')return A.play();if(failed){emit('error');return Promise.resolve()}want=true;if(ready)yp.playVideo();return Promise.resolve()},
+  pause(){if(mode=='audio')A.pause();else{want=false;if(ready)yp.pauseVideo()}}}})();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{return localStorage.getItem(k)??d}catch{return d}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 let songs=[],view=[],cur=-1,filt=['all','solo','duet','group'].includes(store.get('mm-f','all'))?store.get('mm-f','all'):'all',shuffle=false,repeat=false,demo=false,today=[];
@@ -426,8 +461,8 @@ function load(i,autoplay=true){
  s.try=0;s.failed=false;if(s.srcs.length)s.src=s.srcs[0];else s.src='';
  setMarquee($('npT'),s.title);setMarquee($('npA'),s.artist);
  $('label').innerHTML=s.cover?cover(s):'';
- if(!s.src){au.pause();au.removeAttribute('src');$('player').classList.remove('playing');$('npS').textContent=s.yt?'':'No audio file for this song yet';$('fill').style.width='0%';$('cur').textContent=$('dur').textContent='0:00';render();syncMini();return}
- au.src=s.src;$('label').innerHTML=s.cover?cover(s):'';
+ if(!s.src&&!s.yt){au.pause();au.removeAttribute('src');$('player').classList.remove('playing');$('npS').textContent='No audio file for this song yet';$('fill').style.width='0%';$('cur').textContent=$('dur').textContent='0:00';render();syncMini();return}
+ if(s.src)au.src=s.src;else au.loadYT(s.yt);$('fill').style.width='0%';$('cur').textContent=$('dur').textContent='0:00';
  document.title=`♪ ${s.title} · Meimi's Music Box`;
  if('mediaSession' in navigator)try{navigator.mediaSession.metadata=new MediaMetadata({title:s.title,artist:s.artist,artwork:s.cover?[{src:new URL(imgUrl(s.cover),location.href).href}]:[]})}catch{}
  if(autoplay)au.play().catch(()=>{});render();status();
@@ -461,7 +496,7 @@ au.addEventListener('pause',()=>{$('player').classList.remove('playing');$('pIco
 au.addEventListener('ended',()=>repeat?(au.currentTime=0,au.play()):step(1));
 au.addEventListener('waiting',()=>{$('npS').textContent='Listening…'});
 au.addEventListener('playing',status);
-au.addEventListener('error',()=>{const s=songs[cur];if(!au.src||!s)return;
+au.addEventListener('error',()=>{const s=songs[cur];if(!au.src||!s)return;if(au.isYT){s.failed=true;$('player').classList.remove('playing');$('npS').textContent="This song can't play here. YouTube may not allow it outside YouTube.";return}
  if(s.try<s.srcs.length-1){s.try++;s.src=s.srcs[s.try];$('npS').textContent='Trying another source…';au.src=s.src;au.play().catch(()=>{});return}
  s.failed=true;$('npS').textContent="This song couldn't be loaded."});
 document.addEventListener('keydown',e=>{if(e.target.matches('input,select'))return;if(e.code=='Space'&&!e.target.matches('button')){e.preventDefault();toggle()}});
@@ -473,7 +508,7 @@ $('mPlay').onclick=toggle;$('mNext').onclick=()=>step(1);
 $('mini').addEventListener('click',e=>{if(!e.target.closest('button'))$('player').scrollIntoView({behavior:'smooth',block:'start'})});
 function status(){const s=songs[cur];if(!s)return;
  const pos=view.findIndex(x=>songs.indexOf(x)==cur);
- $('npS').textContent=!s.src?(s.yt?'':'No audio file for this song yet'):s.failed?"This song couldn't be loaded.":(au.paused?'Paused':'Now playing')+(pos>=0?` · ${pos+1} of ${view.length}`:'');
+ $('npS').textContent=(!s.src&&!s.yt)?'No audio file for this song yet':s.failed?"This song couldn't be loaded.":(au.paused?'Paused':'Now playing')+(pos>=0?` · ${pos+1} of ${view.length}`:'');
  $('mT').textContent=s.title;$('mA').textContent=s.artist;$('mArt').innerHTML=s.cover?cover(s):'<span class="disc"></span>';$('mini').classList.toggle('spin',!au.paused);
  $('mIcon').innerHTML=au.paused?PLAY:PAUSE;$('mPlay').setAttribute('aria-label',au.paused?'Play':'Pause');syncMini()}
 
